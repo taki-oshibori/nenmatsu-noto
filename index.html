@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#111111">
 <meta name="robots" content="noindex,nofollow">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -930,6 +930,20 @@ function start(){
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 // iPhoneは指2本の拡大を止める
 ['gesturestart','gesturechange'].forEach(ev=>document.addEventListener(ev,e=>e.preventDefault(),{passive:false}));
+// 入力枠を押しても画面を動かさない（キーボードに隠れるときだけ、隠れない分だけ上げる）
+(()=>{let y=null,el=null,until=0,raf=0;
+  document.addEventListener('pointerdown',e=>{const t=e.target.closest&&e.target.closest('#list input');
+    if(t&&document.activeElement!==t){y=scrollY;el=t;until=Date.now()+1500}},true);
+  document.addEventListener('touchmove',()=>{until=0},{passive:true});
+  const fix=()=>{raf=0;if(!el||Date.now()>until||document.activeElement!==el)return;
+    if(Math.abs(scrollY-y)>1)scrollTo(0,y);
+    const vv=window.visualViewport,h=vv?vv.height:innerHeight,r=el.getBoundingClientRect();
+    if(r.bottom>h-12){y+=r.bottom-h+24;scrollTo(0,y)}};
+  const later=()=>{if(!raf)raf=requestAnimationFrame(fix)};
+  addEventListener('scroll',later,{passive:true});
+  if(window.visualViewport)visualViewport.addEventListener('resize',later);
+  document.addEventListener('focusin',later);
+})();
 }
 </script>
 </body>
