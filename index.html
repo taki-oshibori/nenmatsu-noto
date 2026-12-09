@@ -365,7 +365,7 @@ let D=null;            // サーバーから受け取ったデータ（master/pr
 let LOGIN='';          // ログインコード（この端末だけに保存）
 let M={},PREV={},routes=[],DRV={},Y=2026,CO=[],STEP=50,ADMIN=false;
 let master=false;
-const S0=()=>({moved:{},movedFrom:{},edit:{},rec:{},sent:{},route:null,view:'list',f:'all',fl:'',fs:'',order:{},del:{},hide:{},custom:{},ordDirty:{},typesDirty:false,calOpen:true,last:0});
+const S0=()=>({moved:{},movedFrom:{},edit:{},rec:{},sent:{},route:null,view:'list',f:'all',fl:'',fs:'',order:{},del:{},hide:{},custom:{},ordDirty:{},typesDirty:false,calOpen:false,last:0});
 let S=S0();
 let saveT;
 const saveNow=()=>{clearTimeout(saveT);return db.set('state',S).catch(()=>toast('端末への保存に失敗しました。空き容量を確認してください'))};
@@ -532,7 +532,7 @@ function head(){
   $('unsent').textContent=unsent();
   const on=navigator.onLine,e=$('net');e.textContent=on?'オンライン':'オフライン（端末に保存）';e.classList.toggle('off',!on);
   const d=S.last?new Date(S.last):null;
-  $('who').innerHTML=D?`<span>ログイン中：<b>${esc(D.user&&D.user.name||'')}</b>${ADMIN?'（管理者）':''}</span><span>${d?`最後に受信 ${d.getMonth()+1}/${d.getDate()} ${d.getHours()}:${pad(d.getMinutes())}`:''}</span><button type="button" id="logout">ログアウト</button><small style="opacity:.6">v4</small>`:'';
+  $('who').innerHTML=D?`<span>ログイン中：<b>${esc(D.user&&D.user.name||'')}</b>${ADMIN?'（管理者）':''}</span><span>${d?`最後に受信 ${d.getMonth()+1}/${d.getDate()} ${d.getHours()}:${pad(d.getMinutes())}`:''}</span><button type="button" id="logout">ログアウト</button><small style="opacity:.6">v5</small>`:'';
   $('mstBtn').hidden=!ADMIN;
 }
 function miniCal(){
@@ -923,7 +923,7 @@ function start(){
   try{
     const [code,data,st]=await Promise.all([db.get('login'),db.get('data'),db.get('state')]);
     if(!code||!data)return showLogin();
-    LOGIN=code;S=Object.assign(S0(),st||{});
+    LOGIN=code;S=Object.assign(S0(),st||{});S.calOpen=false; // カレンダーは開くたびに閉じた状態から
     if(!['all','stock','left'].includes(S.f))S.f='all';
     setData(data);start();
     // Wi-Fiにつながっていて未送信がなければ、裏で最新を受け取る
