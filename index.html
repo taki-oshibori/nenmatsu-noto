@@ -18,6 +18,13 @@
 #kbar{position:fixed;left:0;right:0;z-index:70;display:flex;gap:10px;align-items:baseline;padding:8px 14px;background:#111;color:#fff;font-size:15px}
 #kbar b{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #kbar strong{font-size:22px}
+body.ro .sp button,body.ro .del{visibility:hidden}
+body.ro .card [data-cal]{pointer-events:none}
+.rvl{list-style:none;margin:10px 0;padding:0;display:grid;gap:8px}
+.rvl li{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.rvl li div{flex:1;min-width:0;font-size:14px;line-height:1.5}
+.rvl li b{font-size:15px}
+.rvl li button{flex:none;min-height:40px;padding:0 10px;border:1px solid var(--red);border-radius:8px;background:#fff;color:var(--red);font-weight:700}
 /* 連打しても画面が拡大しないように（ダブルタップ拡大を止める） */
 html,body,button,input,select,textarea,label,a{touch-action:manipulation}
 /* VOICE: 配送の現場で片手で使う道具。はっきり、太く、迷わせない
@@ -362,9 +369,9 @@ if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catc
 
 let D=null;            // サーバーから受け取ったデータ（master/prev/routes/settings/types/user）
 let LOGIN='';          // ログインコード（この端末だけに保存）
-let M={},PREV={},routes=[],DRV={},Y=2026,CO=[],STEP=50,ADMIN=false;
+let M={},PREV={},routes=[],DRV={},Y=2026,CO=[],STEP=50,ADMIN=false,VIEW=false;
 let master=false;
-const S0=()=>({moved:{},movedFrom:{},edit:{},rec:{},sent:{},route:null,view:'list',f:'all',fl:'',fs:'',order:{},del:{},hide:{},custom:{},ordDirty:{},typesDirty:false,calOpen:false,last:0});
+const S0=()=>({moved:{},movedFrom:{},edit:{},rec:{},sent:{},route:null,view:'list',f:'all',fl:'',fs:'',order:{},del:{},hide:{},custom:{},ordDirty:{},typesDirty:false,calOpen:false,last:0,dirty:{},srv:{}});
 let S=S0();
 let saveT;
 const saveNow=()=>{clearTimeout(saveT);return db.set('state',S).catch(()=>toast('端末への保存に失敗しました。空き容量を確認してください'))};
@@ -399,6 +406,8 @@ const pad=x=>String(x).padStart(2,'0');
 const key=(m,d)=>pad(m)+'-'+pad(d);
 function setData(d){
   D=d;ADMIN=!!(d.user&&d.user.admin);
+  // 担当者シートの名前に「（閲覧）」があれば見るだけの人（管理者○が優先）
+  VIEW=!ADMIN&&/[（(]閲覧[)）]/.test(String(d.user&&d.user.name||''));document.body.classList.toggle('ro',VIEW);
   const st=d.settings||{};Y=Number(st.year)||2026;STEP=Number(st.step)||50;
   CO=[];const a=new Date(String(st.holidayFrom||`${Y}-12-30`).replace(/-/g,'/')),b=new Date(String(st.holidayTo||`${Y+1}-01-03`).replace(/-/g,'/'));
   if(!isNaN(a)&&!isNaN(b))for(let x=new Date(a);x<=b&&CO.length<40;x.setDate(x.getDate()+1))CO.push(key(x.getMonth()+1,x.getDate()));
@@ -427,11 +436,33 @@ function fromServer(e){
   if(e.memo!=null&&String(e.memo)!=='')r.memo=String(e.memo);
   return r;
 }
+// 項目のまとまり（休み＝休み＋休みなし、予測＝予測＋入れたときのAI予測）
+const FIELDS={holi:['holi','holiNone'],last:['last'],start:['start'],pred:['pred','predAi'],stock:['stock'],left:['left'],memo:['memo']};
+const FLABEL={holi:'休み',last:'最終',start:'開始',pred:'予測',stock:'在庫',left:'あまり',memo:'備考'};
+const fieldOf=k=>k==='holiNone'?'holi':k==='predAi'?'pred':k;
+function fv(r,f){r=r||{};return JSON.stringify(FIELDS[f].map(k=>{const v=r[k];
+  if(k==='holi')return v&&v.length?[...v].sort():null;if(k==='holiNone')return !!v;if(k==='memo')return v?String(v).trim():null;return n(v)}))}
+// 触った項目を覚える（最初に触ったときの値も控える）
+function markDirty(id,f){S.dirty=S.dirty||{};const d=S.dirty[id]=S.dirty[id]||{};if(!(f in d))d[f]=fv(R(id),f)}
+// 会社のデータ(base)の上に、自分が触った項目だけを重ねる。
+// 自分が触ったあとに、他の人が同じ項目を変えていたら、あとから入れた方（他の人）を残す
+function overlay(base,loc,id,serverT){
+  const out=Object.assign({},base),d=(S.dirty||{})[id];
+  Object.keys(FIELDS).forEach(f=>{
+    if(d&&!(f in d))return;
+    if(d&&serverT>(loc.t||0)&&fv(base,f)!==d[f])return;
+    FIELDS[f].forEach(k=>{const v=loc[k];if(v==null||v===''||v===false||(Array.isArray(v)&&!v.length))delete out[k];else out[k]=v});
+  });
+  return out;
+}
 function mergeEntries(list){
-  (list||[]).forEach(e=>{const id=String(e.code),loc=S.rec[id],et=Number(e.t)||0;
+  S.srv=S.srv||{};
+  (list||[]).forEach(e=>{const id=String(e.code),loc=S.rec[id],et=Number(e.t)||0,sv=fromServer(e);S.srv[id]=sv;
     const unsentLocal=loc&&(loc.t||0)>(S.sent[id]||0);
-    // 端末に未送信の新しい入力があればそれを残す。それ以外はサーバーの方を使う（ずれは2秒まで同じとみなす）
-    if(!loc||(!unsentLocal&&et>=(loc.t||0)-2000)||et>(loc.t||0)+2000){S.rec[id]=fromServer(e);S.sent[id]=S.rec[id].t}
+    if(!loc){S.rec[id]=Object.assign({},sv);S.sent[id]=sv.t;return}
+    // 端末に未送信の変更があれば消さない。触った項目以外は会社の最新にそろえる
+    if(unsentLocal){if(S.dirty&&S.dirty[id]){const m=overlay(sv,loc,id,et);m.t=loc.t;S.rec[id]=m}return}
+    if(et>=(loc.t||0)-2000){S.rec[id]=Object.assign({},sv);S.sent[id]=sv.t}
   });
 }
 
@@ -531,8 +562,10 @@ function head(){
   $('unsent').textContent=unsent();
   const on=navigator.onLine,e=$('net');e.textContent=on?'オンライン':'オフライン（端末に保存）';e.classList.toggle('off',!on);
   const d=S.last?new Date(S.last):null;
-  $('who').innerHTML=D?`<span>ログイン中：<b>${esc(D.user&&D.user.name||'')}</b>${ADMIN?'（管理者）':''}</span><span>${d?`最後に受信 ${d.getMonth()+1}/${d.getDate()} ${d.getHours()}:${pad(d.getMinutes())}`:''}</span><button type="button" id="logout">ログアウト</button><small style="opacity:.6">v6</small>`:'';
+  $('who').innerHTML=D?`<span>ログイン中：<b>${esc(String(D.user&&D.user.name||'').replace(/[（(]閲覧[)）]/,'').trim())}</b>${ADMIN?'（管理者）':VIEW?'（閲覧のみ）':''}</span><span>${d?`最後に受信 ${d.getMonth()+1}/${d.getDate()} ${d.getHours()}:${pad(d.getMinutes())}`:''}</span><button type="button" id="logout">ログアウト</button><small style="opacity:.6">v7</small>`:'';
   $('mstBtn').hidden=!ADMIN;
+  $('sendBtn').hidden=VIEW;$('bmBtn').hidden=VIEW;
+  $('sendBtn').firstChild.nodeValue=ADMIN?'編集確認':'送信';
 }
 function miniCal(){
   const m=(y,mo)=>{const days=new Date(y,mo,0).getDate(),f=wd(y,mo,1);let h=`<div class="mc"><h5>${y}年${mo}月</h5><div class="g">${[...WD].map((w,i)=>`<span class="w${i?'':' su'}">${w}</span>`).join('')}`;
@@ -592,6 +625,7 @@ function drawList(){
   drawProg();
   const rs=rows();
   $('list').innerHTML=rs.length?rs.map(cardHTML).join(''):`<li class="empty">${routes.length?'該当するお店はありません':'担当のコースがありません。管理者に確認してください'}</li>`;
+  if(VIEW)$('list').querySelectorAll('input,select').forEach(x=>{x.readOnly=true;if(x.tagName==='SELECT'||x.type==='checkbox')x.disabled=true});
 }
 function liOf(id){return document.querySelector(`.card[data-id="${CSS.escape(id)}"]`)}
 function refreshCard(li,id,full){
@@ -600,6 +634,7 @@ function refreshCard(li,id,full){
   head();drawProg();drawRoutes();
 }
 function setVal(id,k,v){
+  markDirty(id,fieldOf(k));
   const r=Object.assign({},R(id));
   if(v===''||v==null||(Array.isArray(v)&&!v.length))delete r[k];else r[k]=v;
   r.t=Date.now();S.rec[id]=r;save();
@@ -608,6 +643,7 @@ const toNum=s=>{const v=String(s).replace(/[０-９]/g,d=>String.fromCharCode(d.
 function jump(id){drawAll();const li=liOf(id);if(li){li.scrollIntoView({block:'center'});li.classList.add('flash')}}
 
 $('list').addEventListener('click',e=>{
+  if(VIEW)return;
   const li=e.target.closest('.card');if(!li)return;const id=li.dataset.id;
   if(bm){e.preventDefault();chk.has(id)?chk.delete(id):chk.add(id);const on=chk.has(id);li.classList.toggle('chk',on);li.querySelector('[data-ck]').checked=on;bmSync();return}
   const s=e.target.closest('button[data-s]');
@@ -619,12 +655,14 @@ $('list').addEventListener('click',e=>{
   const cb=e.target.closest('[data-cal]');if(cb)openCal(id,cb.dataset.cal);
 });
 $('list').addEventListener('change',e=>{
+  if(VIEW)return;
   const i=e.target,li=i.closest('.card');if(!li)return;const id=li.dataset.id;
   if(i.dataset.mv){const to=Number(i.value),nm=shop(id).name||'この店';if(to===S.route)return;moveRoute(id,to);drawAll();toast(`${nm}をコース${to}の一番下に移動しました`);return}
   if(i.dataset.ord){const v=toNum(i.value);if(v===''){i.value=order(S.route).indexOf(id)+1;return}if(filtering()){S.f='all';S.fl=S.fs='';syncFilters()}moveTo(id,v);jump(id);toast(`${order(S.route).indexOf(id)+1}番に移動しました`)}
 });
 $('list').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.dataset.ord)e.target.blur()});
 $('list').addEventListener('input',e=>{
+  if(VIEW)return;
   const i=e.target,li=i.closest('.card');if(!li)return;const id=li.dataset.id;
   if(i.dataset.nm){if(S.custom[id]){S.custom[id][i.dataset.nm]=i.value}else{S.edit[id]=Object.assign({},S.edit[id],{[i.dataset.nm]:i.value})}save();head();return}
   const k=i.dataset.k;if(!k)return;
@@ -743,6 +781,11 @@ $('dlg').addEventListener('click',e=>{
       chk.delete(id);S.order[S.route]=S.order[S.route].filter(x=>x!==id);if(master)S.ordDirty[S.route]=true;save();closeDlg();drawAll();toast('削除しました')}else if(a==='no')closeDlg();return}
   if(a==='close'){const was=cal.k;closeDlg();if(was==='types')drawAll();return}
   if(cal.k==='add'){if(a==='addshop')addShop();return}
+  if(cal.k==='review'){
+    if(b.dataset.undo!=null){const x=reviewItems()[+b.dataset.undo];if(x){undoItem(x);save();drawAll();drawReview();toast('取り消しました')}return}
+    if(a==='undoall'){reviewItems().forEach(undoItem);S.dirty={};save();drawAll();drawReview();toast('すべて取り消しました');return}
+    if(a==='sendnow'){closeDlg();sendAll();return}
+    return}
   if(cal.k==='types'){
     if(a==='tyadd')return addType();
     if(b.dataset.tydel!=null){const x=types()[+b.dataset.tydel];S.types=types().filter(y=>y!==x);S.typesDirty=true;save();head();drawTypes();toast(`「${x}」を一覧から外しました（店の種類はそのまま）`)}
@@ -757,7 +800,7 @@ $('dlg').addEventListener('click',e=>{
     if(b.dataset.rs){const f=b.dataset.rs;cal[f]=cal[f]==='clear'?null:'clear';return drawBulk()}
     if(b.dataset.hs){const v=b.dataset.hs;cal.holi=cal.holi===v?null:v;return drawBulk()}
     if(a==='bulk'){if(!cal.last&&!cal.start&&!cal.holi)return toast('日付をタップするか「未設定に戻す」を選んでください');
-      chk.forEach(id=>{const r=Object.assign({},R(id));
+      chk.forEach(id=>{['last','start'].forEach(f=>{if(cal[f])markDirty(id,f)});if(cal.holi)markDirty(id,'holi');const r=Object.assign({},R(id));
         ['last','start'].forEach(f=>{if(cal[f]==='clear')delete r[f];else if(cal[f])r[f]=+cal[f].slice(3)});
         if(cal.holi==='clear'){delete r.holi;delete r.holiNone}else if(cal.holi==='none'){delete r.holi;r.holiNone=true}else if(Array.isArray(cal.holi)){r.holi=[...cal.holi];delete r.holiNone}
         r.t=Date.now();S.rec[id]=r});
@@ -853,7 +896,8 @@ async function applyBundle(j){
 }
 let busy=false;
 async function sendAll(){
-  if(busy)return;
+  if(VIEW)return;
+  if(busy)return toast('最新のデータを受け取っている途中です。少し待ってからもう一度押してください');
   if(!navigator.onLine)return toast('今はオフラインです。Wi-Fiにつながったらもう一度押してください（入力は端末に残っています）',5000);
   busy=true;$('sendBtn').disabled=true;const k=unsent();toast(k?`${k}件を送信しています…`:'最新のデータを受け取っています…',60000);
   try{
@@ -864,11 +908,20 @@ async function sendAll(){
         S.custom={};S.edit={};S.moved={};S.del={};S.ordDirty={};}
       if(S.typesDirty){j=await call({action:'types',loginCode:LOGIN,types:types()});S.typesDirty=false}
     }
-    const ids=unsentRec(),sentT={};
-    const entries=ids.map(id=>{const r=S.rec[id];sentT[id]=r.t||0;return{code:Number(id),route:routeOf(id),holi:r.holi||[],holiNone:!!r.holiNone,last:r.last||'',start:r.start||'',pred:r.pred??'',predAi:r.predAi??'',stock:r.stock??'',left:r.left??'',memo:r.memo||'',t:r.t||Date.now()}});
-    j=await call(ids.length||!j?{action:'sync',loginCode:LOGIN,entries}:{action:'login',loginCode:LOGIN});
-    ids.forEach(id=>{S.sent[id]=Math.max(S.sent[id]||0,sentT[id])});
+    if(unsentRec().length){
+      // 送る前に会社の最新を受け取り、自分が触った項目だけを重ねて送る（他の人の入力を消さないため）
+      const latest=j||await call({action:'login',loginCode:LOGIN});
+      const se={};(latest.entries||[]).forEach(e=>se[String(e.code)]=e);
+      mergeEntries(latest.entries);
+      const ids=unsentRec(),sentT={};
+      const entries=ids.map(id=>{const r=S.rec[id],e=se[id],st=e?Number(e.t)||0:0;sentT[id]=r.t||0;
+        const m=overlay(e?fromServer(e):{},r,id,st);
+        return{code:Number(id),route:routeOf(id),holi:m.holi||[],holiNone:!!m.holiNone,last:m.last||'',start:m.start||'',pred:m.pred??'',predAi:m.predAi??'',stock:m.stock??'',left:m.left??'',memo:m.memo||'',t:Math.max(r.t||Date.now(),st+1)}});
+      j=await call({action:'sync',loginCode:LOGIN,entries});
+      ids.forEach(id=>{S.sent[id]=Math.max(S.sent[id]||0,sentT[id])});
+    }else if(!j)j=await call({action:'login',loginCode:LOGIN});
     await applyBundle(j);
+    cleanDirty();await saveNow();
     drawAll();
     toast(k?`${k}件を送信しました${j.skipped?`（${j.skipped}件は他の人がもっと新しく入れていたので、そちらにそろえました）`:''}`:'最新のデータを受け取りました',4500);
   }catch(e){
@@ -877,7 +930,70 @@ async function sendAll(){
     else toast((e.server?'送信できませんでした：'+e.message:navigator.onLine?'送信できませんでした。電波が弱いかもしれません。Wi-Fiの近くでもう一度押してください':'電波が戻ったらもう一度押してください')+'（入力は端末に残っています）',7000);
   }finally{busy=false;$('sendBtn').disabled=false;head()}
 }
-$('sendBtn').onclick=sendAll;
+// 送り終わった店の「触った項目」の控えを消す
+function cleanDirty(){Object.keys(S.dirty||{}).forEach(id=>{const r=S.rec[id];if(!r||(r.t||0)<=(S.sent[id]||0))delete S.dirty[id]})}
+
+// ---- 自動で受け取る（閲覧のみ・管理者だけ。自動で送信はしない）----
+let lastAuto=0;
+const typing=()=>{const a=document.activeElement;return !!(a&&a.closest&&a.closest('#list')&&a.matches('input,select'))||!$('scrim').hidden||bm};
+async function autoRecv(force){
+  if(!(VIEW||ADMIN)||!D||!LOGIN||busy||!navigator.onLine)return;
+  if(!force&&Date.now()-lastAuto<30000)return;
+  if(typing()){setTimeout(()=>autoRecv(true),15000);return}
+  lastAuto=Date.now();busy=true;
+  try{const j=await call({action:'login',loginCode:LOGIN});await applyBundle(j);cleanDirty();if(typing())head();else drawAll()}
+  catch(e){}finally{busy=false;head()}
+}
+addEventListener('online',()=>autoRecv(true));
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')autoRecv()});
+
+// ---- 編集確認（管理者）：送る前に、何を変えたかを見て、取り消せる ----
+function fShow(r,f){r=r||{};
+  if(f==='holi')return r.holiNone?'休みなし':holiLabel(r.holi)||'未設定';
+  if(f==='last')return lastLabel(r.last)||'未設定';
+  if(f==='start')return startLabel(r.start)||'未設定';
+  if(f==='memo')return r.memo?String(r.memo):'空';
+  const v=n(r[f]);return v==null?'空':fmt(v);
+}
+function reviewItems(){
+  const items=[],ids=new Set(unsentRec());
+  if(ADMIN){[S.custom,S.del,S.edit,S.moved].forEach(o=>Object.keys(o).forEach(id=>ids.add(id)))}
+  ids.forEach(id=>{const c=shop(id)||M[id]||{},lines=[];
+    if(S.custom[id])lines.push(`お店を追加（コース${S.custom[id].route}）`);
+    if(S.del[id])lines.push('お店を削除');
+    const e=S.edit[id];if(e&&M[id]){if(e.name!=null&&e.name!==M[id].name)lines.push(`店名：${esc(M[id].name)} → ${esc(e.name)}`);if(e.prod!=null&&e.prod!==M[id].prod)lines.push(`種類：${esc(NK(M[id].prod))} → ${esc(NK(e.prod))}`)}
+    if(S.moved[id]&&M[id])lines.push(`コース移動：${M[id].route} → ${S.moved[id]}`);
+    if(ids.has(id)&&unsentRec().includes(id)){const sv=(S.srv||{})[id]||{},r=S.rec[id];
+      Object.keys(FIELDS).forEach(f=>{if(fv(sv,f)!==fv(r,f)){const a=fShow(sv,f),b=fShow(r,f);lines.push(`${FLABEL[f]}：${esc(a)} → <b style="color:var(--red)">${esc(b)}</b>`)}});
+      if(!lines.length)lines.push('（中身は会社のデータと同じです。取り消してかまいません）')}
+    if(lines.length)items.push({id,html:`<b>${esc(c.name||'（店名なし）')}</b>　<small>コース${routeOf(id)??''}${c.code?'・コード'+c.code:''}</small><br>${lines.join('<br>')}`});
+  });
+  if(ADMIN){Object.keys(S.ordDirty).forEach(r=>{if(masterChanges().some(x=>x.ord!=null&&routeOf(String(x.code))===Number(r)))items.push({ord:r,html:`<b>コース${r}の配達順</b><br>並べ替えた順番`})});
+    if(S.typesDirty)items.push({types:1,html:'<b>おしぼりの種類の一覧</b><br>追加・削除した種類'})}
+  return items;
+}
+function undoShop(id){
+  const sv=(S.srv||{})[id];
+  if(S.rec[id]&&(S.rec[id].t||0)>(S.sent[id]||0)){if(sv){S.rec[id]=Object.assign({},sv);S.sent[id]=sv.t}else{delete S.rec[id];delete S.sent[id]}}
+  if(S.dirty)delete S.dirty[id];
+  if(S.custom[id]){const r=S.custom[id].route;delete S.custom[id];if(S.order[r])S.order[r]=S.order[r].filter(x=>x!==id)}
+  delete S.del[id];delete S.edit[id];
+  if(S.moved[id]){const to=S.moved[id];if(S.order[to])S.order[to]=S.order[to].filter(x=>x!==id);delete S.moved[id];delete S.movedFrom[id]}
+}
+function openReview(){cal={k:'review'};$('scrim').classList.add('mid');drawReview();$('scrim').hidden=false}
+function drawReview(){
+  const it=reviewItems();
+  $('dlg').innerHTML=`<h3 id="dT">編集確認（まだ送っていない変更）</h3><p>${it.length?'この端末で変えた内容です。違うものは「取り消す」を押してください（会社のデータの内容に戻ります）。よければ「送信する」を押してください。':'まだ送っていない変更はありません。'}</p>
+  <ul class="rvl">${it.map((x,i)=>`<li><div>${x.html}</div><button type="button" data-undo="${i}">取り消す</button></li>`).join('')}</ul>
+  <div class="dacts"><button class="cn" data-act="close">閉じる</button>${it.length?'<button class="cn" data-act="undoall">すべて取り消す</button>':''}<button class="ok" data-act="sendnow">${it.length?'送信する':'最新を受け取る'}</button></div>`;
+}
+function undoItem(x){
+  if(x.id)undoShop(x.id);
+  if(x.ord){delete S.ordDirty[x.ord];delete S.order[x.ord]}
+  if(x.types){S.types=((D&&D.types)||[]).slice();S.typesDirty=false}
+}
+$('sendBtn').onclick=()=>{if(ADMIN&&unsent())openReview();else sendAll()};
+
 addEventListener('online',head);addEventListener('offline',head);
 document.addEventListener('click',async e=>{
   if(e.target.id!=='logout')return;
@@ -905,7 +1021,7 @@ async function doLogin(){
     const j=await call({action:'login',loginCode:code});
     LOGIN=code;await db.set('login',code);
     S=S0();await applyBundle(j);
-    $('login').hidden=true;start();toast(`${j.user&&j.user.name||''}さん、ログインしました`);
+    $('login').hidden=true;start();lastAuto=Date.now();toast(`${j.user&&j.user.name||''}さん、ログインしました`);
   }catch(e){er.textContent=e.server?e.message:'つながりませんでした。Wi-Fiを確認してもう一度押してください'}
   finally{$('lbtn').disabled=false;$('lbtn').textContent='ログイン'}
 }
@@ -926,7 +1042,8 @@ function start(){
     if(!['all','stock','left'].includes(S.f))S.f='all';
     setData(data);start();
     // Wi-Fiにつながっていて未送信がなければ、裏で最新を受け取る
-    if(navigator.onLine&&!unsent())call({action:'login',loginCode:LOGIN}).then(async j=>{await applyBundle(j);drawAll()}).catch(()=>{});
+    if(VIEW||ADMIN)autoRecv(true);
+    else if(navigator.onLine&&!unsent())call({action:'login',loginCode:LOGIN}).then(async j=>{await applyBundle(j);drawAll()}).catch(()=>{});
   }catch(e){console.error(e);toast('端末の保存場所を開けませんでした。ブラウザの設定を確認してください',8000)}
 })();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
@@ -935,7 +1052,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 // 入力枠を押しても画面を一切動かさない。枠がキーボードや上の帯に隠れるときは、キーボードのすぐ上に「店名・項目・入力中の数字」を出す
 (()=>{
   const bar=document.createElement('div');bar.id='kbar';bar.hidden=true;document.body.appendChild(bar);
-  const SEL='#list input:not([type=checkbox])';
+  const SEL='#list input:not([type=checkbox]):not([readonly])';
   let lock=null,sy=0,moved=false;
   const lab=el=>el.dataset.ord?'配達順':({pred:'予測',stock:'在庫',left:'あまり',memo:'備考'}[el.dataset.k]||el.getAttribute('aria-label')||'');
   const show=()=>{if(!lock)return;const el=lock.el,li=el.closest('.card'),nm=li&&li.querySelector('.nm,.nmin');
