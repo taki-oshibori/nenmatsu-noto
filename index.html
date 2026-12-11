@@ -25,8 +25,7 @@ html,body,button,input,select,textarea,label,a{touch-action:manipulation}
    PICTURE: 配達順のカード。AI予測・在庫・あまり・使用、日付はカレンダー、上に12月と1月の暦
    COLOUR and TYPE: 白地・黒インク・信号赤（未入力/要確認）・グレー。数字はArchivo、和文はNoto Sans JP
    LAYOUT: 上に固定ヘッダー（暦は折りたたみ可）、コース選択・絞り込み、その下に配達順カード */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--sub:light-dark(#666,#a0a0a0);--line:light-dark(#dcdcdc,#2e2e2e);--soft:light-dark(#f3f3f3,#1b1b1b);--red:#e4002b;--redsoft:light-dark(#fde6ea,#3a0d16)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root{color-scheme:light;--bg:#fff;--ink:#111;--sub:#666;--line:#dcdcdc;--soft:#f3f3f3;--red:#e4002b;--redsoft:#fde6ea}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
 .num{font-family:Archivo,"Noto Sans JP",sans-serif;font-stretch:112%;font-weight:800;font-variant-numeric:tabular-nums}
@@ -84,7 +83,7 @@ button{cursor:pointer}
 .sample b{color:var(--ink)}
 .sample button{margin-left:auto;min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:12px}
 .send:disabled{opacity:.6}
-.login{position:fixed;inset:0;z-index:80;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px}
+.login{position:fixed;top:0;right:0;bottom:0;left:0;z-index:80;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px}
 .login[hidden]{display:none}
 .login .box{width:min(420px,100%);border-top:6px solid var(--ink);padding-top:18px}
 .login h1{margin:0 0 4px;font-size:30px;font-weight:900}
@@ -195,8 +194,8 @@ button{cursor:pointer}
 .dates span,.st>span,.uz>span,.ai>span,.memo span{display:block;font-size:13px;font-weight:700;margin-bottom:3px}
 .dbtn{width:100%;min-height:48px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--soft);font-size:16px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dbtn.hz{color:var(--sub)}
-.dbtn.ph{color:var(--red);background:var(--redsoft);border-color:light-dark(#f5b8c4,#6a1a2a)}
-.sp.e{border-color:light-dark(#f5b8c4,#6a1a2a)}.sp.e input,.sp.e button{background:var(--redsoft)}
+.dbtn.ph{color:var(--red);background:var(--redsoft);border-color:#f5b8c4}
+.sp.e{border-color:#f5b8c4}.sp.e input,.sp.e button{background:var(--redsoft)}
 .calc{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.8fr);gap:10px;margin-top:10px;align-items:end}
 .ai .box{min-height:50px;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 6px 0 12px;border:2px solid var(--ink);border-radius:10px}
 .ai .box .num{font-size:24px;white-space:nowrap}
@@ -275,7 +274,7 @@ body.bm .addw{display:none}
 .seg{display:flex;gap:6px;margin:6px 0 2px}
 .seg button{flex:1;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-weight:700}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.scrim{position:fixed;inset:0;background:rgb(0 0 0/.45);z-index:40;display:flex;align-items:flex-end;justify-content:center}
+.scrim{position:fixed;top:0;right:0;bottom:0;left:0;background:rgb(0 0 0/.45);z-index:40;display:flex;align-items:flex-end;justify-content:center}
 .scrim[hidden]{display:none}
 .scrim.mid{align-items:center;padding:16px}
 .dlg{width:min(520px,100%);max-height:92vh;overflow-y:auto;background:var(--bg);border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));animation:up .18s ease-out}
@@ -291,7 +290,7 @@ body.bm .addw{display:none}
 .grid .w.su{color:var(--red)}
 .grid button{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:16px;padding:0;position:relative}
 .grid button.co{background:var(--soft)}
-.grid button.td{background:var(--redsoft);border-color:light-dark(#f5b8c4,#6a1a2a)}
+.grid button.td{background:var(--redsoft);border-color:#f5b8c4}
 .grid button.co::after{content:"休";position:absolute;top:1px;right:4px;font-size:9px;color:var(--sub)}
 .grid button.su{color:var(--red)}
 .grid button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -532,7 +531,7 @@ function head(){
   $('unsent').textContent=unsent();
   const on=navigator.onLine,e=$('net');e.textContent=on?'オンライン':'オフライン（端末に保存）';e.classList.toggle('off',!on);
   const d=S.last?new Date(S.last):null;
-  $('who').innerHTML=D?`<span>ログイン中：<b>${esc(D.user&&D.user.name||'')}</b>${ADMIN?'（管理者）':''}</span><span>${d?`最後に受信 ${d.getMonth()+1}/${d.getDate()} ${d.getHours()}:${pad(d.getMinutes())}`:''}</span><button type="button" id="logout">ログアウト</button><small style="opacity:.6">v5</small>`:'';
+  $('who').innerHTML=D?`<span>ログイン中：<b>${esc(D.user&&D.user.name||'')}</b>${ADMIN?'（管理者）':''}</span><span>${d?`最後に受信 ${d.getMonth()+1}/${d.getDate()} ${d.getHours()}:${pad(d.getMinutes())}`:''}</span><button type="button" id="logout">ログアウト</button><small style="opacity:.6">v6</small>`:'';
   $('mstBtn').hidden=!ADMIN;
 }
 function miniCal(){
